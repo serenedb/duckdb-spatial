@@ -101,13 +101,10 @@ static bool IsSpatialJoinPredicate(const unique_ptr<Expression> &expr, const uno
 
 	auto &func = expr->Cast<BoundFunctionExpression>();
 
-	// The function must be a binary predicate over its first two children.
-	// Any further children (e.g. the ST_DWithin distance) must be constant, as only the first two are rebound.
-	if (func.GetChildren().size() < 2) {
-		return false;
-	}
-	for (idx_t i = 2; i < func.GetChildren().size(); i++) {
-		if (!func.GetChildren()[i]->IsFoldable()) {
+	if (func.GetChildren().size() != 2) {
+		double distance;
+		if (func.GetChildren().size() != 3 || func.Function().GetName() != "ST_DWithin" ||
+		    !ST_DWithinHelper::TryGetConstDistance(func.BindInfo(), distance)) {
 			return false;
 		}
 	}
