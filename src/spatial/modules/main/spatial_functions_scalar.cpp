@@ -333,7 +333,7 @@ struct ST_Affine {
 
 		FunctionBuilder::RegisterMacro(loader, "ST_Translate", [](MacroFunctionBuilder &builder) {
 			builder.AddDefinition(
-			    {"geom", "dx", "dy", "dz"}, "ST_Affine(geom, 1, 0, dx, 0, 1, dy, 0, 0, 1, dz, 0, 0)",
+			    {"geom", "dx", "dy", "dz"}, "ST_Affine(geom, 1, 0, 0, 0, 1, 0, 0, 0, 1, dx, dy, dz)",
 			    "Translates a geometry in X, Y and Z direction. This is a shorthand macro for calling ST_Affine.",
 			    R"(
 					-- Translate a point by (2, 3)
@@ -350,7 +350,7 @@ struct ST_Affine {
 					LINESTRING (5 -2, 6 -1)
 				)");
 			builder.AddDefinition(
-			    {"geom", "dx", "dy"}, "ST_Affine(geom, 1, 0, dx, 0, 1, dy, 0, 0, 1, 0, 0, 0)",
+			    {"geom", "dx", "dy"}, "ST_Affine(geom, 1, 0, 0, 0, 1, 0, 0, 0, 1, dx, dy, 0)",
 			    "Translates a geometry in X and Y direction. This is a shorthand macro for calling ST_Affine.");
 		});
 
@@ -2588,10 +2588,32 @@ struct ST_Distance {
 		5.0
 	)";
 
+	static constexpr auto OPERATOR_DESCRIPTION = "Returns the planar distance between two geometries, as ST_Distance";
+	static constexpr auto OPERATOR_EXAMPLE = R"(
+		SELECT 'POINT (0 0)'::GEOMETRY <-> 'POINT (3 4)'::GEOMETRY;
+		----
+		5.0
+	)";
+
 	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
 	static void Register(ExtensionLoader &loader) {
+		FunctionBuilder::RegisterScalar(loader, "<->", [](ScalarFunctionBuilder &func) {
+			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
+				variant.AddParameter("geom1", LogicalType::GEOMETRY());
+				variant.AddParameter("geom2", LogicalType::GEOMETRY());
+				variant.SetReturnType(LogicalType::DOUBLE);
+
+				variant.SetBind(GeoTypes::PropagateCRS);
+				variant.SetInit(LocalState::Init);
+				variant.SetFunction(ExecuteGeometry);
+			});
+
+			func.SetDescription(OPERATOR_DESCRIPTION);
+			func.SetExample(OPERATOR_EXAMPLE);
+		});
+
 		FunctionBuilder::RegisterScalar(loader, "ST_Distance", [](ScalarFunctionBuilder &func) {
 			func.AddVariant([](ScalarFunctionVariantBuilder &variant) {
 				variant.AddParameter("point1", GeoTypes::POINT_2D());
@@ -2684,8 +2706,9 @@ struct ST_DistanceWithin {
 		auto &arguments = input.GetArguments();
 		auto &context = input.GetClientContext();
 
-		if (arguments.back()->IsFoldable()) {
-			const auto dist_expr = ExpressionExecutor::EvaluateScalar(context, *arguments.back());
+		Value dist_expr;
+		if (arguments.back()->IsFoldable() &&
+		    ExpressionExecutor::TryEvaluateScalar(context, *arguments.back(), dist_expr)) {
 			const auto dist_value = dist_expr.GetValue<double>();
 
 			// the distance argument stays part of the expression tree - Execute reads the folded value instead
