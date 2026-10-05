@@ -515,7 +515,7 @@ struct ST_Length_Spheroid {
 				geod_polygon_addpoint(&geod, &poly, x_data[j], y_data[j]);
 			}
 			double linestring_length;
-			geod_polygon_compute(&geod, &poly, 0, 1, &linestring_length, nullptr);
+			geod_polygon_compute(&geod, &poly, 0, 1, nullptr, &linestring_length);
 			return linestring_length;
 		});
 

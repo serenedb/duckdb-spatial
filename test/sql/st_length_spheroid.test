@@ -1,0 +1,31 @@
+# name: test/sql/st_length_spheroid.test
+# description: ST_Length_Spheroid of a LINESTRING_2D is the length of the same line as GEOMETRY
+# group: [sql]
+
+require spatial
+
+statement ok
+SET geometry_always_xy = true;
+
+statement ok
+CREATE TABLE lines (id INTEGER, geom GEOMETRY, line_2d LINESTRING_2D);
+
+statement ok
+INSERT INTO lines
+SELECT id, geom, geom::LINESTRING_2D
+FROM (VALUES
+	(1, 'LINESTRING(0 0, 1 0)'::GEOMETRY),
+	(2, 'LINESTRING(0 0, 0 1)'::GEOMETRY),
+	(3, 'LINESTRING(0 0, 1 0, 0 0)'::GEOMETRY),
+	(4, 'LINESTRING EMPTY'::GEOMETRY),
+	(5, NULL)
+) AS t(id, geom);
+
+query II
+SELECT round(ST_Length_Spheroid(geom))::BIGINT, round(ST_Length_Spheroid(line_2d))::BIGINT FROM lines ORDER BY id;
+----
+111319	111319
+110574	110574
+222639	222639
+0	0
+NULL	NULL
