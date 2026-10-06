@@ -1,0 +1,73 @@
+# name: test/sql/geometry/st_asgrid_basic.test
+# group: [geometry]
+
+require spatial
+
+query IIIII
+SELECT c.sub_geom, c.col, c."row", c.x, c.y
+FROM (SELECT unnest(ST_AsGrid(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'), 0.5, 0.5, false)) AS c);
+----
+0	0	0	0.25	0.25
+0	0	1	0.25	0.75
+0	1	0	0.75	0.25
+0	1	1	0.75	0.75
+
+query IIIII
+SELECT c.sub_geom, c.col, c."row", c.x, c.y
+FROM (SELECT unnest(ST_AsGrid(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'), -0.25, -0.25, 0.5, 0.5, false)) AS c);
+----
+0	1	1	0.5	0.5
+
+query I
+SELECT count(*)
+FROM (SELECT unnest(ST_AsGrid(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'), -0.25, -0.25, 0.5, 0.5, true)));
+----
+9
+
+query IIIII
+SELECT c.sub_geom, c.col, c."row", c.x, c.y
+FROM (SELECT unnest(ST_AsGrid(ST_GeomFromText('MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0)), ((2 0, 3 0, 3 1, 2 1, 2 0)))'), 1, 1, false)) AS c);
+----
+0	0	0	0.5	0.5
+1	2	0	2.5	0.5
+
+query IIIII
+SELECT c.sub_geom, c.col, c."row", c.x, c.y
+FROM (SELECT unnest(ST_AsGrid(ST_GeomFromText('LINESTRING(0.25 0.25, 1.75 0.5)'), 0.5, 0.5, true)) AS c);
+----
+0	0	0	0.5	0.5
+0	1	0	1.0	0.5
+0	2	0	1.5	0.5
+
+query IIIII
+SELECT c.sub_geom, c.col, c."row", c.x, c.y
+FROM (SELECT unnest(ST_AsGrid(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'), 0.5, 0.5, 0.5, 0.5, true)) AS c);
+----
+0	-1	-1	0.75	0.75
+0	-1	0	0.75	0.25
+0	0	-1	0.25	0.75
+0	0	0	0.25	0.25
+
+statement ok
+CREATE TABLE grid_input AS SELECT * FROM (VALUES (ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))')), (NULL)) t(geom);
+
+query I
+SELECT ST_AsGrid(geom, 1, 1, false) IS NULL FROM grid_input ORDER BY 1;
+----
+false
+true
+
+statement error
+SELECT ST_AsGrid(ST_GeomFromText('POINT(0 0)'), 1, 1, true);
+----
+ST_AsGrid does not support POINT geometries.
+
+statement error
+SELECT ST_AsGrid(ST_GeomFromText('LINESTRING(0 0, 1 1)'), 1, 1, false);
+----
+ST_AsGrid does not support LINESTRING geometries when `all_touch` is false.
+
+statement error
+SELECT ST_AsGrid(ST_GeomFromText('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'), 0, 1, true);
+----
+ST_AsGrid: cell sizes must be positive.
