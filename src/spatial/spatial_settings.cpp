@@ -3,11 +3,11 @@
 #include "duckdb/main/database.hpp"
 #include "duckdb/main/extension/extension_loader.hpp"
 #include "duckdb/main/client_context.hpp"
-#include "duckdb/logging/logger.hpp"
 
 namespace duckdb {
 
 static constexpr auto GEOMETRY_ALWAYS_XY = "geometry_always_xy";
+static constexpr auto GEOMETRY_ALWAYS_XY_DEFAULT = true;
 static constexpr auto RTREE_INDEX_SCAN_RATIO = "rtree_index_scan_ratio";
 // Benchmarks (2M uniform points/small polygons, payload columns projected, warm cache) put the
 // index-scan/table-scan crossover at ~6-8% of the table's rows: below that, fetching matching rows
@@ -17,38 +17,12 @@ static constexpr auto RTREE_INDEX_SCAN_RATIO_DEFAULT = 0.075;
 static constexpr auto RTREE_INDEX_SCAN_MIN_ROWS = "rtree_index_scan_min_rows";
 static constexpr idx_t RTREE_INDEX_SCAN_MIN_ROWS_DEFAULT = 8192;
 
-bool SpatialSettings::AlwaysXY(ClientContext &context, bool &is_set) {
+bool SpatialSettings::AlwaysXY(ClientContext &context) {
 	Value value;
 	if (context.TryGetCurrentSetting(GEOMETRY_ALWAYS_XY, value) && !value.IsNull()) {
-		is_set = true;
 		return value.GetValue<bool>();
 	}
-
-	is_set = false;
-	return false;
-}
-
-bool SpatialSettings::AlwaysXYOrThrow(ClientContext &context, const string &message) {
-	auto is_set = false;
-	const auto always_xy = AlwaysXY(context, is_set);
-	if (is_set) {
-		return always_xy;
-	}
-
-	const auto full_message =
-	    message +
-	    "\n"
-	    "In DuckDB v2.0, the 'geometry_always_xy' setting must be set explicitly to use this functionality.\n"
-	    "In DuckDB v2.1, 'geometry_always_xy = true' will become the default.\n"
-	    "To make this error go away:\n"
-	    " * 'SET geometry_always_xy = true' to always assume [EASTING, NORTHING] (= LONGITUDE, LATITUDE) axis order "
-	    "(recommended)\n"
-	    " * 'SET geometry_always_xy = false' to keep the pre-v2.0 behavior";
-
-	auto &logger = Logger::Get(context);
-	logger.WriteLog("Spatial", LogLevel::LOG_WARNING, full_message);
-
-	throw InvalidConfigurationException(full_message);
+	return GEOMETRY_ALWAYS_XY_DEFAULT;
 }
 
 double SpatialSettings::RTreeIndexScanRatio(ClientContext &context) {
@@ -74,7 +48,7 @@ void SpatialSettings::Register(ExtensionLoader &loader) {
 	db.config.AddExtensionOption(GEOMETRY_ALWAYS_XY,
 	                             "ignore the defined axis order of coordinate reference systems and always treat them "
 	                             "as (easting, northing) instead of e.g. (latitude, longitude)",
-	                             LogicalType::BOOLEAN, Value(LogicalTypeId::BOOLEAN));
+	                             LogicalType::BOOLEAN, Value::BOOLEAN(GEOMETRY_ALWAYS_XY_DEFAULT));
 
 	db.config.AddExtensionOption(
 	    RTREE_INDEX_SCAN_RATIO,

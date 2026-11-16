@@ -106,7 +106,7 @@ inline bool TryCaptureGeometryPredicateConstant(BindScalarFunctionInput &input, 
 		std::swap(argument_types[0], argument_types[1]);
 	}
 	Value constant;
-	if (!ExpressionExecutor::TryEvaluateScalar(input.GetClientContext(), *arguments[1], constant)) {
+	if (!ExpressionExecutor::TryEvaluateFoldable(input.GetClientContext(), *arguments[1], constant)) {
 		return false;
 	}
 	bind.has_const = true;

@@ -11,7 +11,6 @@
 
 // DuckDB
 #include "duckdb/common/constants.hpp"
-#include "duckdb/logging/logger.hpp"
 #include "duckdb/common/types/blob.hpp"
 #include "duckdb/common/vector_operations/generic_executor.hpp"
 #include "duckdb/execution/expression_executor.hpp"
@@ -2708,7 +2707,7 @@ struct ST_DistanceWithin {
 
 		Value dist_expr;
 		if (arguments.back()->IsFoldable() &&
-		    ExpressionExecutor::TryEvaluateScalar(context, *arguments.back(), dist_expr)) {
+		    ExpressionExecutor::TryEvaluateFoldable(context, *arguments.back(), dist_expr)) {
 			const auto dist_value = dist_expr.GetValue<double>();
 
 			// the distance argument stays part of the expression tree - Execute reads the folded value instead
@@ -4239,7 +4238,7 @@ struct ST_GeomFromHEXWKB {
 	static constexpr auto DESCRIPTION = R"(
 		Deserialize a GEOMETRY from a HEX(E)WKB encoded string
 
-		DuckDB spatial doesn't currently differentiate between `WKB` and `EWKB`, so `ST_GeomFromHEXWKB` and `ST_GeomFromHEXEWKB` are just aliases of each other.
+		`WKB` and `EWKB` are not told apart, so `ST_GeomFromHEXWKB` and `ST_GeomFromHEXEWKB` are just aliases of each other.
 	)";
 
 	static constexpr auto EXAMPLE = "";
@@ -5948,18 +5947,8 @@ struct ST_Distance_Sphere {
 	};
 
 	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
-		auto &context = input.GetClientContext();
-		auto &func = input.GetBoundFunction();
-
 		auto bind_data = make_uniq<BindData>();
-
-		constexpr auto raw_message =
-		    "The '%s' function is sensitive to the coordinate axis order of the input geometry.\n"
-		    "Unless 'geometry_always_xy' is enabled, all input geometries are assumed to be in [LATITUDE, LONGITUDE] "
-		    "axis order.";
-		bind_data->always_xy =
-		    SpatialSettings::AlwaysXYOrThrow(context, StringUtil::Format(raw_message, func.GetName().c_str()));
-
+		bind_data->always_xy = SpatialSettings::AlwaysXY(input.GetClientContext());
 		return std::move(bind_data);
 	}
 
@@ -6041,7 +6030,7 @@ struct ST_Distance_Sphere {
 
 	    - Only supports POINT geometries.
 	    - Returns the distance in meters.
-	    - The input is expected to be in WGS84 (EPSG:4326) coordinates, using a [latitude, longitude] axis order.
+	    - The input is expected to be in WGS84 (EPSG:4326) coordinates, using a [longitude, latitude] axis order ([latitude, longitude] when `geometry_always_xy` is false).
 	)";
 
 	// TODO: Example
