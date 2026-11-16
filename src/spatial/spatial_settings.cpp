@@ -3,7 +3,6 @@
 #include "duckdb/main/database.hpp"
 #include "duckdb/main/extension/extension_loader.hpp"
 #include "duckdb/main/client_context.hpp"
-#include "duckdb/logging/logger.hpp"
 
 namespace duckdb {
 
@@ -38,15 +37,11 @@ bool SpatialSettings::AlwaysXYOrThrow(ClientContext &context, const string &mess
 	const auto full_message =
 	    message +
 	    "\n"
-	    "In DuckDB v2.0, the 'geometry_always_xy' setting must be set explicitly to use this functionality.\n"
-	    "In DuckDB v2.1, 'geometry_always_xy = true' will become the default.\n"
+	    "The 'geometry_always_xy' setting must be set explicitly to use this functionality.\n"
 	    "To make this error go away:\n"
 	    " * 'SET geometry_always_xy = true' to always assume [EASTING, NORTHING] (= LONGITUDE, LATITUDE) axis order "
 	    "(recommended)\n"
-	    " * 'SET geometry_always_xy = false' to keep the pre-v2.0 behavior";
-
-	auto &logger = Logger::Get(context);
-	logger.WriteLog("Spatial", LogLevel::LOG_WARNING, full_message);
+	    " * 'SET geometry_always_xy = false' to assume [LATITUDE, LONGITUDE] axis order";
 
 	throw InvalidConfigurationException(full_message);
 }

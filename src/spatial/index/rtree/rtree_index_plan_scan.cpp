@@ -145,7 +145,7 @@ public:
 	static bool TryGetBoundingBox(ClientContext &context, const Expression &expr, Box2D<float> &bbox) {
 		// Fold the constant geometry expression and extract the bounds from the serialized blob directly
 		Value geom;
-		if (!ExpressionExecutor::TryEvaluateScalar(context, expr, geom)) {
+		if (!ExpressionExecutor::TryEvaluateFoldable(context, expr, geom)) {
 			return false;
 		}
 		return Serde::TryGetBounds(geom, bbox);
