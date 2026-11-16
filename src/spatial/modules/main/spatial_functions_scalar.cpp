@@ -11,7 +11,6 @@
 
 // DuckDB
 #include "duckdb/common/constants.hpp"
-#include "duckdb/logging/logger.hpp"
 #include "duckdb/common/types/blob.hpp"
 #include "duckdb/common/vector_operations/generic_executor.hpp"
 #include "duckdb/execution/expression_executor.hpp"
@@ -2708,7 +2707,7 @@ struct ST_DistanceWithin {
 
 		Value dist_expr;
 		if (arguments.back()->IsFoldable() &&
-		    ExpressionExecutor::TryEvaluateScalar(context, *arguments.back(), dist_expr)) {
+		    ExpressionExecutor::TryEvaluateFoldable(context, *arguments.back(), dist_expr)) {
 			const auto dist_value = dist_expr.GetValue<double>();
 
 			// the distance argument stays part of the expression tree - Execute reads the folded value instead
@@ -4239,7 +4238,7 @@ struct ST_GeomFromHEXWKB {
 	static constexpr auto DESCRIPTION = R"(
 		Deserialize a GEOMETRY from a HEX(E)WKB encoded string
 
-		DuckDB spatial doesn't currently differentiate between `WKB` and `EWKB`, so `ST_GeomFromHEXWKB` and `ST_GeomFromHEXEWKB` are just aliases of each other.
+		`WKB` and `EWKB` are not told apart, so `ST_GeomFromHEXWKB` and `ST_GeomFromHEXEWKB` are just aliases of each other.
 	)";
 
 	static constexpr auto EXAMPLE = "";

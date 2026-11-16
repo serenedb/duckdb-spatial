@@ -1052,7 +1052,7 @@ struct ST_ClusterDBSCAN {
 		auto &db = loader.GetDatabaseInstance();
 		auto &catalog = Catalog::GetSystemCatalog(db);
 		auto transaction = CatalogTransaction::GetSystemTransaction(db);
-		auto &schema = catalog.GetSchema(transaction, Identifier::DefaultSchema());
+		auto &schema = catalog.GetSchema(transaction, *catalog.GetDefaultSchema());
 		auto entry = schema.GetEntry(transaction, CatalogType::WINDOW_FUNCTION_ENTRY, Identifier(NAME));
 		if (!entry) {
 			throw InternalException("Window function \"%s\" not found after registering it", NAME);
@@ -1604,7 +1604,7 @@ struct ST_ClusterKMeans {
 		auto &db = loader.GetDatabaseInstance();
 		auto &catalog = Catalog::GetSystemCatalog(db);
 		auto transaction = CatalogTransaction::GetSystemTransaction(db);
-		auto &schema = catalog.GetSchema(transaction, Identifier::DefaultSchema());
+		auto &schema = catalog.GetSchema(transaction, *catalog.GetDefaultSchema());
 		auto entry = schema.GetEntry(transaction, CatalogType::WINDOW_FUNCTION_ENTRY, Identifier(NAME));
 		if (!entry) {
 			throw InternalException("Window function \"%s\" not found after registering it", NAME);
