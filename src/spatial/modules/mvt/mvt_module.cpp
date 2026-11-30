@@ -11,8 +11,7 @@
 #include "spatial/spatial_types.hpp"
 #include "spatial/util/function_builder.hpp"
 
-#include "protozero/buffer_vector.hpp"
-#include "protozero/basic_pbf_writer.hpp"
+#include "duckdb/formats/protobuf.hpp"
 #include "spatial/util/binary_reader.hpp"
 
 namespace duckdb {
@@ -323,29 +322,29 @@ struct MVTLayer {
 	void Finalize(const uint32_t extent, const vector<string> &tag_names, const string &layer_name,
 	              vector<char> &buffer, MVTValueSet &tag_dict) {
 
-		protozero::basic_pbf_writer<std::vector<char>> tile_writer {buffer};
-		protozero::basic_pbf_writer<std::vector<char>> layer_writer {tile_writer, 3}; // layers = 3
+		ProtobufWriter<std::vector<char>> tile_writer {buffer};
+		ProtobufWriter<std::vector<char>> layer_writer {tile_writer, 3}; // layers = 3
 
 		// Add version
-		layer_writer.add_uint32(15, 2);
+		layer_writer.AddUint32(15, 2);
 
 		// Layer name = 1
-		layer_writer.add_string(1, layer_name);
+		layer_writer.AddString(1, layer_name);
 
 		auto feature = features_head;
 		while (feature) {
 
-			protozero::basic_pbf_writer<std::vector<char>> feature_writer {layer_writer, 2}; // features = 2
+			ProtobufWriter<std::vector<char>> feature_writer {layer_writer, 2}; // features = 2
 
 			// Id = 1
 			if (feature->id >= 0) {
 				// Only write if the id is set (not negative)
-				feature_writer.add_uint64(1, feature->id);
+				feature_writer.AddUint64(1, feature->id);
 			}
 
 			// Tags = 2
 			{
-				protozero::detail::packed_field_varint<std::vector<char>, uint32_t> tags_writer(feature_writer, 2);
+				ProtobufWriter<std::vector<char>> tags_writer(feature_writer, 2);
 				for (uint32_t tag_idx = 0; tag_idx < feature->tags_array_size; tag_idx++) {
 					const auto &key_idx = feature->tags_array_keys[tag_idx];
 					const auto &val = feature->tags_array_vals[tag_idx];
@@ -355,16 +354,16 @@ struct MVTLayer {
 					// If it does not exist, we add it to the dictionary and use the newly added index
 					const auto val_idx = tag_dict.Insert(val);
 
-					tags_writer.add_element(key_idx);
-					tags_writer.add_element(val_idx);
+					tags_writer.AddElement(key_idx);
+					tags_writer.AddElement(val_idx);
 				}
 			}
 
 			// Type = 3
-			feature_writer.add_uint32(3, feature->type);
+			feature_writer.AddUint32(3, feature->type);
 
 			// Geometry = 4
-			feature_writer.add_packed_uint32(4, feature->geom_array_data,
+			feature_writer.AddPackedUint32(4, feature->geom_array_data,
 			                                 feature->geom_array_data + feature->geom_array_size);
 
 			feature = feature->next;
@@ -372,27 +371,27 @@ struct MVTLayer {
 
 		// Tag Keys = 3
 		for (auto &key : tag_names) {
-			layer_writer.add_string(3, key);
+			layer_writer.AddString(3, key);
 		}
 
 		for (const auto &tag : tag_dict.GetOrderedValues()) {
 			auto &val = tag.get();
-			protozero::basic_pbf_writer<std::vector<char>> val_writer {layer_writer, 4}; // values = 4
+			ProtobufWriter<std::vector<char>> val_writer {layer_writer, 4}; // values = 4
 			switch (val.type) {
 			case MVTValueType::STRING:
-				val_writer.add_string(1, val.string_value, val.size);
+				val_writer.AddString(1, std::string_view(val.string_value, val.size));
 				break;
 			case MVTValueType::FLOAT:
-				val_writer.add_float(2, val.float_value);
+				val_writer.AddFloat(2, val.float_value);
 				break;
 			case MVTValueType::DOUBLE:
-				val_writer.add_double(3, val.double_value);
+				val_writer.AddDouble(3, val.double_value);
 				break;
 			case MVTValueType::INT:
-				val_writer.add_int64(4, val.int_value);
+				val_writer.AddInt64(4, val.int_value);
 				break;
 			case MVTValueType::BOOL:
-				val_writer.add_bool(7, val.bool_value);
+				val_writer.AddBool(7, val.bool_value);
 				break;
 			default:
 				throw InternalException("ST_AsMVT: Unsupported MVT value type");
@@ -400,7 +399,7 @@ struct MVTLayer {
 		}
 
 		// Extent = 5
-		layer_writer.add_uint32(5, extent);
+		layer_writer.AddUint32(5, extent);
 	}
 };
 
@@ -452,8 +451,8 @@ public:
 			const auto y = CastDouble(y_double);
 
 			geometry.push_back((1 & 0x7) | (1 << 3)); // MoveTo, 1 part
-			geometry.push_back(protozero::encode_zigzag32(x));
-			geometry.push_back(protozero::encode_zigzag32(y));
+			geometry.push_back(EncodingUtil::ZigZagEncode<int32_t>(x));
+			geometry.push_back(EncodingUtil::ZigZagEncode<int32_t>(y));
 
 		} break;
 		case sgl::geometry_type::LINESTRING: {
@@ -476,12 +475,12 @@ public:
 
 				if (vertex_idx == 0) {
 					geometry.push_back((1 & 0x7) | (1 << 3)); // MoveTo, 1 part
-					geometry.push_back(protozero::encode_zigzag32(x - cursor_x));
-					geometry.push_back(protozero::encode_zigzag32(y - cursor_y));
+					geometry.push_back(EncodingUtil::ZigZagEncode<int32_t>(x - cursor_x));
+					geometry.push_back(EncodingUtil::ZigZagEncode<int32_t>(y - cursor_y));
 					geometry.push_back((2 & 0x7) | ((vertex_count - 1) << 3)); // LineTo, part count
 				} else {
-					geometry.push_back(protozero::encode_zigzag32(x - cursor_x));
-					geometry.push_back(protozero::encode_zigzag32(y - cursor_y));
+					geometry.push_back(EncodingUtil::ZigZagEncode<int32_t>(x - cursor_x));
+					geometry.push_back(EncodingUtil::ZigZagEncode<int32_t>(y - cursor_y));
 				}
 
 				cursor_x = x;
@@ -514,8 +513,8 @@ public:
 
 					if (vertex_idx == 0) {
 						geometry.push_back((1 & 0x7) | (1 << 3)); // MoveTo, 1 part
-						geometry.push_back(protozero::encode_zigzag32(x - cursor_x));
-						geometry.push_back(protozero::encode_zigzag32(y - cursor_y));
+						geometry.push_back(EncodingUtil::ZigZagEncode<int32_t>(x - cursor_x));
+						geometry.push_back(EncodingUtil::ZigZagEncode<int32_t>(y - cursor_y));
 						geometry.push_back((2 & 0x7) | ((vertex_count - 2) << 3));
 
 						cursor_x = x;
@@ -526,8 +525,8 @@ public:
 						geometry.push_back((7 & 0x7) | (1 << 3)); // ClosePath
 					} else {
 						// Add the vertex
-						geometry.push_back(protozero::encode_zigzag32(x - cursor_x));
-						geometry.push_back(protozero::encode_zigzag32(y - cursor_y));
+						geometry.push_back(EncodingUtil::ZigZagEncode<int32_t>(x - cursor_x));
+						geometry.push_back(EncodingUtil::ZigZagEncode<int32_t>(y - cursor_y));
 
 						cursor_x = x;
 						cursor_y = y;
@@ -565,8 +564,8 @@ public:
 				const auto x = CastDouble(x_double);
 				const auto y = CastDouble(y_double);
 
-				geometry.push_back(protozero::encode_zigzag32(x - cursor_x));
-				geometry.push_back(protozero::encode_zigzag32(y - cursor_y));
+				geometry.push_back(EncodingUtil::ZigZagEncode<int32_t>(x - cursor_x));
+				geometry.push_back(EncodingUtil::ZigZagEncode<int32_t>(y - cursor_y));
 
 				cursor_x = x;
 				cursor_y = y;
@@ -601,12 +600,12 @@ public:
 
 					if (vertex_idx == 0) {
 						geometry.push_back((1 & 0x7) | (1 << 3)); // MoveTo, 1 part
-						geometry.push_back(protozero::encode_zigzag32(x - cursor_x));
-						geometry.push_back(protozero::encode_zigzag32(y - cursor_y));
+						geometry.push_back(EncodingUtil::ZigZagEncode<int32_t>(x - cursor_x));
+						geometry.push_back(EncodingUtil::ZigZagEncode<int32_t>(y - cursor_y));
 						geometry.push_back((2 & 0x7) | ((vertex_count - 1) << 3)); // LineTo, part count
 					} else {
-						geometry.push_back(protozero::encode_zigzag32(x - cursor_x));
-						geometry.push_back(protozero::encode_zigzag32(y - cursor_y));
+						geometry.push_back(EncodingUtil::ZigZagEncode<int32_t>(x - cursor_x));
+						geometry.push_back(EncodingUtil::ZigZagEncode<int32_t>(y - cursor_y));
 					}
 
 					cursor_x = x;
@@ -649,8 +648,8 @@ public:
 
 						if (vertex_idx == 0) {
 							geometry.push_back((1 & 0x7) | (1 << 3)); // MoveTo, 1 part
-							geometry.push_back(protozero::encode_zigzag32(x - cursor_x));
-							geometry.push_back(protozero::encode_zigzag32(y - cursor_y));
+							geometry.push_back(EncodingUtil::ZigZagEncode<int32_t>(x - cursor_x));
+							geometry.push_back(EncodingUtil::ZigZagEncode<int32_t>(y - cursor_y));
 							geometry.push_back((2 & 0x7) | ((vertex_count - 2) << 3));
 
 							cursor_x = x;
@@ -661,8 +660,8 @@ public:
 							geometry.push_back((7 & 0x7) | (1 << 3)); // ClosePath
 						} else {
 							// Add the vertex
-							geometry.push_back(protozero::encode_zigzag32(x - cursor_x));
-							geometry.push_back(protozero::encode_zigzag32(y - cursor_y));
+							geometry.push_back(EncodingUtil::ZigZagEncode<int32_t>(x - cursor_x));
+							geometry.push_back(EncodingUtil::ZigZagEncode<int32_t>(y - cursor_y));
 
 							cursor_x = x;
 							cursor_y = y;
