@@ -393,7 +393,7 @@ struct LocalState final : LocalTableFunctionState {
 		while (node.Next()) {
 			switch (node.Tag()) {
 			case 1: { // ID
-				auto id = node.ReadInt64();
+				auto id = node.ReadSint64();
 				FlatVector::GetDataMutable<uint8_t>(output.data[0])[index] = 0;
 				FlatVector::GetDataMutable<int64_t>(output.data[1])[index] = id;
 			} break;
