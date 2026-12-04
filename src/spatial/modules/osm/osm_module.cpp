@@ -9,9 +9,9 @@
 #include "duckdb/parser/expression/function_expression.hpp"
 #include "duckdb/parser/tableref/table_function_ref.hpp"
 #include "duckdb/storage/buffer_manager.hpp"
-#include "protozero/pbf_reader.hpp"
+#include "duckdb/formats/block_codecs.hpp"
+#include "duckdb/formats/protobuf.hpp"
 #include "spatial/spatial_types.hpp"
-#include "zlib.h"
 
 #include <spatial/util/function_builder.hpp>
 
@@ -21,8 +21,6 @@ namespace {
 //------------------------------------------------------------------------------
 // Utils
 //------------------------------------------------------------------------------
-
-namespace pz = protozero;
 
 int32_t ReadInt32BigEndian(data_ptr_t ptr) {
 	return (ptr[0] << 24) | (ptr[1] << 16) | (ptr[2] << 8) | ptr[3];
@@ -116,35 +114,26 @@ struct FileBlock {
 	}
 };
 
-unique_ptr<FileBlock> DecompressBlob(ClientContext &context, OsmBlob &blob) {
+unique_ptr<FileBlock> DecompressBlob(ClientContext &context, OsmBlob &blob, BlockDecompressor &decompressor) {
 
 	auto &buffer_manager = BufferManager::GetBufferManager(context);
-	pz::pbf_reader reader(reinterpret_cast<const char *>(blob.data.get()), blob.size);
+	ProtobufReader reader(reinterpret_cast<const char *>(blob.data.get()), blob.size);
 
 	// TODO: For now we assume they are all zlib compressed
-	reader.next(2);
-	auto blob_uncompressed_size = reader.get_int32();
-	reader.next(3);
-	auto view = reader.get_view();
+	reader.Next(2);
+	auto blob_uncompressed_size = reader.ReadInt32();
+	if (blob_uncompressed_size < 0) {
+		throw ParserException("Invalid uncompressed size %d in Blob", blob_uncompressed_size);
+	}
+	reader.Next(3);
+	auto view = reader.ReadView();
 
 	auto uncompressed_handle = buffer_manager.GetBufferAllocator().Allocate(blob_uncompressed_size);
-	auto uncompressed_ptr = uncompressed_handle.get();
-
-	z_stream zstream = {};
-	zstream.avail_in = view.size();
-	zstream.next_in = (Bytef *)view.data();
-	zstream.avail_out = blob_uncompressed_size;
-	zstream.next_out = (Bytef *)uncompressed_ptr;
-	auto ok = inflateInit(&zstream);
-	if (ok != Z_OK) {
-		throw ParserException("Failed to initialize zlib");
+	string error;
+	if (!decompressor.TryDecompress(BlockCodec::ZLIB, const_data_ptr_cast(view.data()), view.size(),
+	                                uncompressed_handle.get(), blob_uncompressed_size, error)) {
+		throw ParserException("Failed to inflate zlib: %s", error);
 	}
-	ok = inflate(&zstream, Z_FINISH);
-	if (ok != Z_STREAM_END) {
-		throw ParserException("Failed to inflate zlib");
-	}
-	ok = inflateEnd(&zstream);
-	// Cool, we have the uncompressed data
 
 	return make_uniq<FileBlock>(blob.type, std::move(uncompressed_handle), blob_uncompressed_size, blob.blob_idx);
 };
@@ -208,11 +197,11 @@ public:
 		handle->Read(header_buffer.get(), header_length, offset);
 		offset += header_length;
 
-		pz::pbf_reader reader(char_ptr_cast(header_buffer.get()), header_length);
+		ProtobufReader reader(char_ptr_cast(header_buffer.get()), header_length);
 
 		// 1 - type of the blob
-		reader.next(1);
-		auto type_str = reader.get_string();
+		reader.Next(1);
+		auto type_str = reader.ReadString();
 		FileBlockType type;
 		if (type_str == "OSMHeader") {
 			type = FileBlockType::Header;
@@ -222,8 +211,8 @@ public:
 			throw ParserException("Unexpected fileblock type in Blob");
 		}
 		// 3 - size of the next blob
-		reader.next(3);
-		auto blob_length = reader.get_int32(); // size of the next blob
+		reader.Next(3);
+		auto blob_length = reader.ReadInt32(); // size of the next blob
 
 		// Sanity check
 		if (offset + blob_length > file_size) {
@@ -264,15 +253,12 @@ unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFun
 }
 
 struct LocalState final : LocalTableFunctionState {
+	BlockDecompressor decompressor;
 	unique_ptr<FileBlock> block;
 	vector<string> string_table;
 	int32_t granularity;
 	int64_t lat_offset;
 	int64_t lon_offset;
-
-	explicit LocalState(unique_ptr<FileBlock> block) : block(std::move(block)) {
-		Reset();
-	}
 
 	void SetBlock(unique_ptr<FileBlock> block) {
 		this->block = std::move(block);
@@ -285,32 +271,32 @@ struct LocalState final : LocalTableFunctionState {
 		lat_offset = 0;
 		lon_offset = 0;
 
-		block_reader = pz::pbf_reader(const_char_ptr_cast(block->data.get()), block->size);
-		block_reader.next(1); // String table
-		auto string_table_reader = block_reader.get_message();
-		while (string_table_reader.next(1)) {
-			string_table.push_back(string_table_reader.get_string());
+		block_reader = ProtobufReader(const_char_ptr_cast(block->data.get()), block->size);
+		block_reader.Next(1); // String table
+		auto string_table_reader = block_reader.ReadMessage();
+		while (string_table_reader.Next(1)) {
+			string_table.push_back(string_table_reader.ReadString());
 		}
 
 		// Need to read ahead without advancing block_reader
 		auto reader_copy = block_reader;
 
 		// Read the granularity and optional offsets
-		if (reader_copy.next(17)) {
-			granularity = reader_copy.get_int32();
+		if (reader_copy.Next(17)) {
+			granularity = reader_copy.ReadInt32();
 		}
-		if (reader_copy.next(19)) {
-			lat_offset = reader_copy.get_int64();
+		if (reader_copy.Next(19)) {
+			lat_offset = reader_copy.ReadInt64();
 		}
-		if (reader_copy.next(20)) {
-			lon_offset = reader_copy.get_int64();
+		if (reader_copy.Next(20)) {
+			lon_offset = reader_copy.ReadInt64();
 		}
 
 		state = ParseState::Block;
 	}
 
-	pz::pbf_reader block_reader;
-	pz::pbf_reader group_reader;
+	ProtobufReader block_reader;
+	ProtobufReader group_reader;
 
 	idx_t dense_node_index;
 	vector<int64_t> dense_node_ids;
@@ -330,16 +316,16 @@ struct LocalState final : LocalTableFunctionState {
 		while (index < capacity) {
 			switch (state) {
 			case ParseState::Block:
-				if (block_reader.next(2)) {
-					group_reader = block_reader.get_message();
+				if (block_reader.Next(2)) {
+					group_reader = block_reader.ReadMessage();
 					state = ParseState::Group;
 				} else {
 					state = ParseState::End;
 				}
 				break;
 			case ParseState::Group:
-				if (group_reader.next()) {
-					switch (group_reader.tag()) {
+				if (group_reader.Next()) {
+					switch (group_reader.Tag()) {
 						// Nodes
 					case 1: {
 						ScanNode(output, index, capacity);
@@ -360,10 +346,10 @@ struct LocalState final : LocalTableFunctionState {
 						// Changeset
 					case 5: {
 						// Skip for now.
-						group_reader.skip();
+						group_reader.Skip();
 					} break;
 					default: {
-						group_reader.skip();
+						group_reader.Skip();
 					} break;
 					}
 				} else {
@@ -386,36 +372,36 @@ struct LocalState final : LocalTableFunctionState {
 
 	void ScanNode(DataChunk &output, idx_t &index, idx_t capacity) {
 
-		auto node = group_reader.get_message();
+		auto node = group_reader.ReadMessage();
 
-		pz::iterator_range<pz::const_varint_iterator<uint32_t>> key_iter;
-		pz::iterator_range<pz::const_varint_iterator<uint32_t>> val_iter;
+		ProtobufReader::PackedUint32 key_iter;
+		ProtobufReader::PackedUint32 val_iter;
 
-		while (node.next()) {
-			switch (node.tag()) {
+		while (node.Next()) {
+			switch (node.Tag()) {
 			case 1: { // ID
-				auto id = node.get_int64();
+				auto id = node.ReadSint64();
 				FlatVector::GetDataMutable<uint8_t>(output.data[0])[index] = 0;
 				FlatVector::GetDataMutable<int64_t>(output.data[1])[index] = id;
 			} break;
 			case 2: { // Tag Keys
-				key_iter = node.get_packed_uint32();
+				key_iter = node.ReadPackedUint32();
 			} break;
 			case 3: { // Tag Vals
-				val_iter = node.get_packed_uint32();
+				val_iter = node.ReadPackedUint32();
 			} break;
 			case 8: { // Lat
-				auto lat = node.get_sint64();
+				auto lat = node.ReadSint64();
 				FlatVector::GetDataMutable<double>(output.data[4])[index] =
 				    0.000000001 * (lat_offset + (granularity * lat));
 			} break;
 			case 9: { // Lon
-				auto lon = node.get_sint64();
+				auto lon = node.ReadSint64();
 				FlatVector::GetDataMutable<double>(output.data[5])[index] =
 				    0.000000001 * (lon_offset + (granularity * lon));
 			} break;
 			default:
-				node.skip();
+				node.Skip();
 			}
 		}
 
@@ -461,12 +447,12 @@ struct LocalState final : LocalTableFunctionState {
 		dense_node_lats.clear();
 		dense_node_lons.clear();
 
-		auto dense_nodes = group_reader.get_message();
+		auto dense_nodes = group_reader.ReadMessage();
 
-		while (dense_nodes.next()) {
-			switch (dense_nodes.tag()) {
+		while (dense_nodes.Next()) {
+			switch (dense_nodes.Tag()) {
 			case 1: { // ID
-				auto ids = dense_nodes.get_packed_sint64();
+				auto ids = dense_nodes.ReadPackedSint64();
 				int64_t last_id = 0;
 				for (auto id : ids) {
 					last_id += id;
@@ -474,7 +460,7 @@ struct LocalState final : LocalTableFunctionState {
 				}
 			} break;
 			case 8: { // Lats
-				auto lats = dense_nodes.get_packed_sint64();
+				auto lats = dense_nodes.ReadPackedSint64();
 				int64_t last_lat = 0;
 				for (auto lat : lats) {
 					last_lat += lat;
@@ -482,7 +468,7 @@ struct LocalState final : LocalTableFunctionState {
 				}
 			} break;
 			case 9: { // Lons
-				auto lons = dense_nodes.get_packed_sint64();
+				auto lons = dense_nodes.ReadPackedSint64();
 				int64_t last_lon = 0;
 				for (auto lon : lons) {
 					last_lon += lon;
@@ -490,7 +476,7 @@ struct LocalState final : LocalTableFunctionState {
 				}
 			} break;
 			case 10: { // Tags
-				auto tags = dense_nodes.get_packed_uint32();
+				auto tags = dense_nodes.ReadPackedUint32();
 				idx_t entry_offset = 0;
 				for (auto tag : tags) {
 					if (tag == 0) {
@@ -503,22 +489,22 @@ struct LocalState final : LocalTableFunctionState {
 				}
 			} break;
 			default:
-				dense_nodes.skip();
+				dense_nodes.Skip();
 			}
 		}
 	}
 
 	void ScanWay(DataChunk &output, idx_t &index, idx_t capacity) {
-		auto way = group_reader.get_message();
+		auto way = group_reader.ReadMessage();
 
-		pz::iterator_range<pz::const_varint_iterator<uint32_t>> key_iter;
-		pz::iterator_range<pz::const_varint_iterator<uint32_t>> val_iter;
-		pz::iterator_range<pz::const_svarint_iterator<int64_t>> ref_iter;
+		ProtobufReader::PackedUint32 key_iter;
+		ProtobufReader::PackedUint32 val_iter;
+		ProtobufReader::PackedSint64 ref_iter;
 
-		while (way.next()) {
-			switch (way.tag()) {
+		while (way.Next()) {
+			switch (way.Tag()) {
 			case 1: { // ID
-				auto id = way.get_int64();
+				auto id = way.ReadInt64();
 				FlatVector::GetDataMutable<uint8_t>(output.data[0])[index] = 1;
 				FlatVector::GetDataMutable<int64_t>(output.data[1])[index] = id;
 				FlatVector::SetNull(output.data[4], index, true);
@@ -527,16 +513,16 @@ struct LocalState final : LocalTableFunctionState {
 				FlatVector::SetNull(output.data[7], index, true);
 			} break;
 			case 2: { // Tag Keys
-				key_iter = way.get_packed_uint32();
+				key_iter = way.ReadPackedUint32();
 			} break;
 			case 3: { // Tag Vals
-				val_iter = way.get_packed_uint32();
+				val_iter = way.ReadPackedUint32();
 			} break;
 			case 8: { // Refs
-				ref_iter = way.get_packed_sint64();
+				ref_iter = way.ReadPackedSint64();
 			} break;
 			default:
-				way.skip();
+				way.Skip();
 			}
 		}
 		if (!key_iter.empty() && !val_iter.empty()) {
@@ -589,40 +575,40 @@ struct LocalState final : LocalTableFunctionState {
 	}
 
 	void ScanRelation(DataChunk &output, idx_t &index, idx_t capacity) {
-		auto relation = group_reader.get_message();
+		auto relation = group_reader.ReadMessage();
 
-		pz::iterator_range<pz::const_varint_iterator<uint32_t>> key_iter;
-		pz::iterator_range<pz::const_varint_iterator<uint32_t>> val_iter;
-		pz::iterator_range<pz::const_varint_iterator<int32_t>> role_iter;
-		pz::iterator_range<pz::const_svarint_iterator<int64_t>> ref_iter;
-		pz::iterator_range<pz::const_varint_iterator<int32_t>> type_iter;
+		ProtobufReader::PackedUint32 key_iter;
+		ProtobufReader::PackedUint32 val_iter;
+		ProtobufReader::PackedInt32 role_iter;
+		ProtobufReader::PackedSint64 ref_iter;
+		ProtobufReader::PackedInt32 type_iter;
 
-		while (relation.next()) {
-			switch (relation.tag()) {
+		while (relation.Next()) {
+			switch (relation.Tag()) {
 			case 1: { // ID
-				auto id = relation.get_int64();
+				auto id = relation.ReadInt64();
 				FlatVector::GetDataMutable<uint8_t>(output.data[0])[index] = 2;
 				FlatVector::GetDataMutable<int64_t>(output.data[1])[index] = id;
 				FlatVector::SetNull(output.data[4], index, true);
 				FlatVector::SetNull(output.data[5], index, true);
 			} break;
 			case 2: { // Tag Keys
-				key_iter = relation.get_packed_uint32();
+				key_iter = relation.ReadPackedUint32();
 			} break;
 			case 3: { // Tag Vals
-				val_iter = relation.get_packed_uint32();
+				val_iter = relation.ReadPackedUint32();
 			} break;
 			case 8: { // Roles
-				role_iter = relation.get_packed_int32();
+				role_iter = relation.ReadPackedInt32();
 			} break;
 			case 9: { // Refs
-				ref_iter = relation.get_packed_sint64();
+				ref_iter = relation.ReadPackedSint64();
 			} break;
 			case 10: { // Types
-				type_iter = relation.get_packed_int32();
+				type_iter = relation.ReadPackedInt32();
 			} break;
 			default:
-				relation.skip();
+				relation.Skip();
 			}
 		}
 
@@ -807,9 +793,8 @@ unique_ptr<LocalTableFunctionState> InitLocal(ExecutionContext &context, TableFu
 	if (blob == nullptr) {
 		return nullptr;
 	}
-	auto block = DecompressBlob(context.client, *blob);
-
-	auto result = make_uniq<LocalState>(std::move(block));
+	auto result = make_uniq<LocalState>();
+	result->SetBlock(DecompressBlob(context.client, *blob, result->decompressor));
 	return std::move(result);
 }
 
@@ -832,7 +817,7 @@ void Execute(ClientContext &context, TableFunctionInput &input, DataChunk &outpu
 			if (next.get() == nullptr) {
 				break;
 			}
-			auto next_block = DecompressBlob(context, *next);
+			auto next_block = DecompressBlob(context, *next, local_state.decompressor);
 			local_state.SetBlock(std::move(next_block));
 		}
 	}
