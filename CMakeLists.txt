@@ -63,7 +63,7 @@ endif()
 # Important: The link order matters, its the reverse order of dependency
 set(EXTENSION_DEPENDENCIES "")
 
-list(APPEND EXTENSION_DEPENDENCIES ZLIB::ZLIB protozero geographiclib)
+list(APPEND EXTENSION_DEPENDENCIES ZLIB::ZLIB geographiclib)
 
 if(SPATIAL_USE_GEOS)
   message(STATUS "Building with GEOS functionality")
