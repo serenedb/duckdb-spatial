@@ -59,9 +59,9 @@ def packed_sint(tag, values):
     return packed(tag, values, lambda v: varint(zigzag(v)))
 
 
-def blob(kind, payload):
+def blob(kind, payload, claimed_extra=0):
     compressed = zlib.compress(payload)
-    body = uint(2, len(payload)) + nested(3, compressed)
+    body = uint(2, len(payload) + claimed_extra) + nested(3, compressed)
     header = string(1, kind) + uint(3, len(body))
     return struct.pack(">i", len(header)) + header + body
 
@@ -103,9 +103,11 @@ def main():
     string_table = b"".join(string(1, text) for text in STRINGS)
     data_block = nested(1, string_table) + nested(2, group)
 
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "small.osm.pbf")
-    with open(path, "wb") as f:
+    directory = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(directory, "small.osm.pbf"), "wb") as f:
         f.write(blob("OSMHeader", header_block) + blob("OSMData", data_block))
+    with open(os.path.join(directory, "wrong_raw_size.osm.pbf"), "wb") as f:
+        f.write(blob("OSMHeader", header_block) + blob("OSMData", data_block, 1))
 
 
 if __name__ == "__main__":

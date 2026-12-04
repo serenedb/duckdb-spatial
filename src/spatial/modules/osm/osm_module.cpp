@@ -9,9 +9,9 @@
 #include "duckdb/parser/expression/function_expression.hpp"
 #include "duckdb/parser/tableref/table_function_ref.hpp"
 #include "duckdb/storage/buffer_manager.hpp"
+#include "duckdb/formats/block_codecs.hpp"
 #include "duckdb/formats/protobuf.hpp"
 #include "spatial/spatial_types.hpp"
-#include "zlib.h"
 
 #include <spatial/util/function_builder.hpp>
 
@@ -115,7 +115,7 @@ struct FileBlock {
 	}
 };
 
-unique_ptr<FileBlock> DecompressBlob(ClientContext &context, OsmBlob &blob) {
+unique_ptr<FileBlock> DecompressBlob(ClientContext &context, OsmBlob &blob, BlockDecompressor &decompressor) {
 
 	auto &buffer_manager = BufferManager::GetBufferManager(context);
 	ProtobufReader reader(reinterpret_cast<const char *>(blob.data.get()), blob.size);
@@ -123,27 +123,18 @@ unique_ptr<FileBlock> DecompressBlob(ClientContext &context, OsmBlob &blob) {
 	// TODO: For now we assume they are all zlib compressed
 	reader.Next(2);
 	auto blob_uncompressed_size = reader.ReadInt32();
+	if (blob_uncompressed_size < 0) {
+		throw ParserException("Invalid uncompressed size %d in Blob", blob_uncompressed_size);
+	}
 	reader.Next(3);
 	auto view = reader.ReadView();
 
 	auto uncompressed_handle = buffer_manager.GetBufferAllocator().Allocate(blob_uncompressed_size);
-	auto uncompressed_ptr = uncompressed_handle.get();
-
-	z_stream zstream = {};
-	zstream.avail_in = view.size();
-	zstream.next_in = (Bytef *)view.data();
-	zstream.avail_out = blob_uncompressed_size;
-	zstream.next_out = (Bytef *)uncompressed_ptr;
-	auto ok = inflateInit(&zstream);
-	if (ok != Z_OK) {
-		throw ParserException("Failed to initialize zlib");
+	string error;
+	if (!decompressor.TryDecompress(BlockCodec::ZLIB, const_data_ptr_cast(view.data()), view.size(),
+	                                uncompressed_handle.get(), blob_uncompressed_size, error)) {
+		throw ParserException("Failed to inflate zlib: %s", error);
 	}
-	ok = inflate(&zstream, Z_FINISH);
-	if (ok != Z_STREAM_END) {
-		throw ParserException("Failed to inflate zlib");
-	}
-	ok = inflateEnd(&zstream);
-	// Cool, we have the uncompressed data
 
 	return make_uniq<FileBlock>(blob.type, std::move(uncompressed_handle), blob_uncompressed_size, blob.blob_idx);
 };
@@ -263,15 +254,12 @@ unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFun
 }
 
 struct LocalState final : LocalTableFunctionState {
+	BlockDecompressor decompressor;
 	unique_ptr<FileBlock> block;
 	vector<string> string_table;
 	int32_t granularity;
 	int64_t lat_offset;
 	int64_t lon_offset;
-
-	explicit LocalState(unique_ptr<FileBlock> block) : block(std::move(block)) {
-		Reset();
-	}
 
 	void SetBlock(unique_ptr<FileBlock> block) {
 		this->block = std::move(block);
@@ -806,9 +794,8 @@ unique_ptr<LocalTableFunctionState> InitLocal(ExecutionContext &context, TableFu
 	if (blob == nullptr) {
 		return nullptr;
 	}
-	auto block = DecompressBlob(context.client, *blob);
-
-	auto result = make_uniq<LocalState>(std::move(block));
+	auto result = make_uniq<LocalState>();
+	result->SetBlock(DecompressBlob(context.client, *blob, result->decompressor));
 	return std::move(result);
 }
 
@@ -831,7 +818,7 @@ void Execute(ClientContext &context, TableFunctionInput &input, DataChunk &outpu
 			if (next.get() == nullptr) {
 				break;
 			}
-			auto next_block = DecompressBlob(context, *next);
+			auto next_block = DecompressBlob(context, *next, local_state.decompressor);
 			local_state.SetBlock(std::move(next_block));
 		}
 	}

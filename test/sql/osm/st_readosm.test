@@ -13,3 +13,9 @@ node	3	NULL	NULL	52.002	4.002000000000001	NULL	NULL
 node	10	{name=Main}	NULL	52.003	4.003	NULL	NULL
 way	100	{highway=residential, name=Main}	[1, 2, 3]	NULL	NULL	NULL	NULL
 relation	200	{type=multipolygon}	[100, 10]	NULL	NULL	[inner, NULL]	[way, node]
+
+# a blob whose raw_size claims one byte more than its zlib data inflates to is an error, not a block with a trailing garbage byte
+statement error
+SELECT count(*) FROM ST_ReadOSM('{WORKING_DIRECTORY}/test/data/osm/wrong_raw_size.osm.pbf');
+----
+Failed to inflate zlib: the data decompresses to
