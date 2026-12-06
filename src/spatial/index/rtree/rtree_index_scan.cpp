@@ -472,7 +472,8 @@ static virtual_column_map_t RTreeIndexScanGetVirtualColumns(ClientContext &conte
 	return result;
 }
 
-static vector<column_t> RTreeIndexScanGetRowIdColumns(ClientContext &context, optional_ptr<FunctionData> bind_data) {
+static vector<column_t> RTreeIndexScanGetRowIdColumns(ClientContext &context,
+                                                      optional_ptr<const FunctionData> bind_data) {
 	vector<column_t> result;
 	result.emplace_back(COLUMN_IDENTIFIER_ROW_ID);
 	return result;
@@ -496,7 +497,7 @@ static InsertionOrderPreservingMap<string> RTreeIndexScanToString(TableFunctionT
 //-------------------------------------------------------------------------
 // De/Serialize
 //-------------------------------------------------------------------------
-static void RTreeScanSerialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data_p,
+static void RTreeScanSerialize(Serializer &serializer, const optional_ptr<const FunctionData> bind_data_p,
                                const BoundTableFunction &function) {
 	auto &bind_data = bind_data_p->Cast<RTreeIndexScanBindData>();
 	serializer.WriteProperty(100, "catalog", bind_data.table.schema.catalog.GetName());

@@ -224,7 +224,7 @@ struct ST_Transform {
 			return normalize == data.normalize && source_crs == data.source_crs && target_crs == data.target_crs;
 		}
 
-		static void Serialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data_p,
+		static void Serialize(Serializer &serializer, const optional_ptr<const FunctionData> bind_data_p,
 		                      const BoundScalarFunction &function) {
 			auto &bind_data = bind_data_p->Cast<TypedBindData>();
 			serializer.WritePropertyWithDefault(100, "normalize", bind_data.normalize);
@@ -351,7 +351,7 @@ struct ST_Transform {
 		}
 
 		static unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
-		                                           FunctionData *bind_data) {
+		                                           optional_ptr<const FunctionData> bind_data) {
 			auto result = make_uniq<LocalState>(state.GetClientContext());
 			return std::move(result);
 		}
@@ -760,12 +760,12 @@ struct GeodesicLocalState final : FunctionLocalState {
 	}
 
 	static unique_ptr<FunctionLocalState> InitPolygon(ExpressionState &state, const BoundFunctionExpression &expr,
-	                                                  FunctionData *bind_data) {
+	                                                  optional_ptr<const FunctionData> bind_data) {
 		return make_uniq<GeodesicLocalState>(state.GetClientContext(), false);
 	}
 
 	static unique_ptr<FunctionLocalState> InitLine(ExpressionState &state, const BoundFunctionExpression &expr,
-	                                               FunctionData *bind_data) {
+	                                               optional_ptr<const FunctionData> bind_data) {
 		return make_uniq<GeodesicLocalState>(state.GetClientContext(), true);
 	}
 

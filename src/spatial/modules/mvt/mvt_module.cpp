@@ -29,7 +29,7 @@ public:
 	}
 
 	static unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
-	                                           FunctionData *bind_data);
+	                                           optional_ptr<const FunctionData> bind_data);
 	static LocalState &ResetAndGet(ExpressionState &state);
 
 	string_t Serialize(Vector &vector, const sgl::geometry &geom);
@@ -44,7 +44,7 @@ private:
 };
 
 unique_ptr<FunctionLocalState> LocalState::Init(ExpressionState &state, const BoundFunctionExpression &expr,
-                                                FunctionData *bind_data) {
+                                                optional_ptr<const FunctionData> bind_data) {
 	return make_uniq_base<FunctionLocalState, LocalState>(state.GetClientContext());
 }
 

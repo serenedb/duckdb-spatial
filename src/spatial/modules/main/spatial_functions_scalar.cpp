@@ -45,7 +45,7 @@ public:
 	}
 
 	static unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
-	                                           FunctionData *bind_data);
+	                                           optional_ptr<const FunctionData> bind_data);
 	static LocalState &ResetAndGet(ExpressionState &state);
 
 	// De/Serialize geometries
@@ -67,7 +67,7 @@ private:
 };
 
 unique_ptr<FunctionLocalState> LocalState::Init(ExpressionState &state, const BoundFunctionExpression &expr,
-                                                FunctionData *bind_data) {
+                                                optional_ptr<const FunctionData> bind_data) {
 	return make_uniq_base<FunctionLocalState, LocalState>(state.GetClientContext());
 }
 
@@ -2655,7 +2655,7 @@ struct ST_DistanceWithin {
 			return is_constant == other_data.is_constant && distance == other_data.distance;
 		}
 
-		static void Serialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data_p,
+		static void Serialize(Serializer &serializer, const optional_ptr<const FunctionData> bind_data_p,
 		                      const BoundScalarFunction &function) {
 
 			const auto &bind_data = bind_data_p->Cast<BindData>();
@@ -9498,7 +9498,7 @@ constexpr const char *ST_Z::NAME;
 } // namespace
 
 // Helper to access the constant distance from the bind data
-bool ST_DWithinHelper::TryGetConstDistance(const unique_ptr<FunctionData> &bind_data, double &result) {
+bool ST_DWithinHelper::TryGetConstDistance(optional_ptr<const FunctionData> bind_data, double &result) {
 	if (bind_data) {
 		const auto &data = bind_data->Cast<ST_DistanceWithin::BindData>();
 		if (data.is_constant) {

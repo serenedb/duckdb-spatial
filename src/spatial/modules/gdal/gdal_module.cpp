@@ -988,10 +988,10 @@ auto Bind(ClientContext &ctx, TableFunctionBindInput &input, vector<LogicalType>
 //----------------------------------------------------------------------------------------------------------------------
 // FILTER (EXPRESSION) PUSHDOWN
 //----------------------------------------------------------------------------------------------------------------------
-auto Pushdown(ClientContext &context, LogicalGet &get, FunctionData *bind_data, vector<unique_ptr<Expression>> &filters)
-    -> void {
+auto Pushdown(ClientContext &context, LogicalGet &get, optional_ptr<const FunctionData> bind_data,
+              vector<unique_ptr<Expression>> &filters) -> void {
 
-	auto &bdata = bind_data->Cast<BindData>();
+	auto &bdata = get.bind_data.write().Cast<BindData>();
 
 	if (!bdata.can_filter) {
 		return;
@@ -1734,7 +1734,7 @@ public:
 	OGRSpatialReferenceH srs;
 };
 
-auto InitGlobal(ClientContext &context, FunctionData &bdata_p, const string &real_file_path)
+auto InitGlobal(ClientContext &context, const FunctionData &bdata_p, const string &real_file_path)
     -> unique_ptr<GlobalFunctionData> {
 	auto &bdata = bdata_p.Cast<BindData>();
 	auto result = make_uniq<GlobalState>();
@@ -1855,7 +1855,7 @@ public:
 	ArrowArray array;
 };
 
-auto InitLocal(ExecutionContext &context, FunctionData &bind_data) -> unique_ptr<LocalFunctionData> {
+auto InitLocal(ExecutionContext &context, const FunctionData &bind_data) -> unique_ptr<LocalFunctionData> {
 	auto result = make_uniq<LocalState>();
 	return std::move(result);
 }
@@ -1863,8 +1863,8 @@ auto InitLocal(ExecutionContext &context, FunctionData &bind_data) -> unique_ptr
 //----------------------------------------------------------------------------------------------------------------------
 // Sink
 //----------------------------------------------------------------------------------------------------------------------
-void Sink(ExecutionContext &context, FunctionData &bdata_p, GlobalFunctionData &gstate_p, LocalFunctionData &lstate_p,
-          DataChunk &input) {
+void Sink(ExecutionContext &context, const FunctionData &bdata_p, GlobalFunctionData &gstate_p,
+          LocalFunctionData &lstate_p, DataChunk &input) {
 
 	const auto &bdata = bdata_p.Cast<BindData>();
 	auto &gstate = gstate_p.Cast<GlobalState>();
@@ -1896,7 +1896,7 @@ void Sink(ExecutionContext &context, FunctionData &bdata_p, GlobalFunctionData &
 //----------------------------------------------------------------------------------------------------------------------
 // Combine
 //----------------------------------------------------------------------------------------------------------------------
-void Combine(ExecutionContext &context, FunctionData &bind_data, GlobalFunctionData &gstate,
+void Combine(ExecutionContext &context, const FunctionData &bind_data, GlobalFunctionData &gstate,
              LocalFunctionData &lstate) {
 	// Nothing to do, we don't have any local state that needs to be merged
 }
@@ -1904,7 +1904,7 @@ void Combine(ExecutionContext &context, FunctionData &bind_data, GlobalFunctionD
 //----------------------------------------------------------------------------------------------------------------------
 // Finalize
 //----------------------------------------------------------------------------------------------------------------------
-void Finalize(ClientContext &context, FunctionData &bind_data, GlobalFunctionData &gstate_p) {
+void Finalize(ClientContext &context, const FunctionData &bind_data, GlobalFunctionData &gstate_p) {
 	auto &gstate = gstate_p.Cast<GlobalState>();
 
 	// Some drivers spread a single dataset over several files, such as the .shx, .dbf and .prj sidecars of
