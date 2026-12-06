@@ -711,7 +711,7 @@ public:
 	}
 
 	static DuckDBFileSystemPrefix &GetOrCreate(ClientContext &context) {
-		return *context.registered_state->GetOrCreate<DuckDBFileSystemPrefix>("gdal", context);
+		return *context.GetContext().GetRegisteredState().GetOrCreate<DuckDBFileSystemPrefix>("gdal", context);
 	}
 
 private:
