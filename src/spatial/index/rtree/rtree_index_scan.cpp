@@ -23,6 +23,7 @@
 #include "duckdb/catalog/catalog_entry/duck_index_entry.hpp"
 #include "duckdb/common/storage_compatibility.hpp"
 #include "duckdb/main/attached_database.hpp"
+#include "duckdb/main/client_context.hpp"
 #include "duckdb/main/extension/extension_loader.hpp"
 #include "duckdb/storage/data_table.hpp"
 #include "duckdb/transaction/duck_transaction_manager.hpp"
@@ -268,6 +269,9 @@ static unique_ptr<GlobalTableFunctionState> RTreeIndexScanInitGlobal(ClientConte
 // Local State
 //-------------------------------------------------------------------------
 struct RTreeIndexScanLocalState final : public LocalTableFunctionState {
+	explicit RTreeIndexScanLocalState(ClientContext &context) : fetch_state(context.GetContext()) {
+	}
+
 	//! The fetch state used to fetch rows from the main storage
 	ColumnFetchState fetch_state;
 	//! Scan state for the transaction-local storage
@@ -285,7 +289,7 @@ static unique_ptr<LocalTableFunctionState> RTreeIndexScanInitLocal(ExecutionCont
                                                                    GlobalTableFunctionState *global_state) {
 	auto &bind_data = input.bind_data->Cast<RTreeIndexScanBindData>();
 	auto &g_state = global_state->Cast<RTreeIndexScanGlobalState>();
-	auto result = make_uniq<RTreeIndexScanLocalState>();
+	auto result = make_uniq<RTreeIndexScanLocalState>(context.client);
 
 	result->column_ids = g_state.column_ids;
 	result->local_storage_state.Initialize(result->column_ids, context.client, input.filters);
