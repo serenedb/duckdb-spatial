@@ -352,7 +352,7 @@ struct ST_Transform {
 
 		static unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
 		                                           FunctionData *bind_data) {
-			auto result = make_uniq<LocalState>(state.GetContext());
+			auto result = make_uniq<LocalState>(state.GetClientContext());
 			return std::move(result);
 		}
 
@@ -761,12 +761,12 @@ struct GeodesicLocalState final : FunctionLocalState {
 
 	static unique_ptr<FunctionLocalState> InitPolygon(ExpressionState &state, const BoundFunctionExpression &expr,
 	                                                  FunctionData *bind_data) {
-		return make_uniq<GeodesicLocalState>(state.GetContext(), false);
+		return make_uniq<GeodesicLocalState>(state.GetClientContext(), false);
 	}
 
 	static unique_ptr<FunctionLocalState> InitLine(ExpressionState &state, const BoundFunctionExpression &expr,
 	                                               FunctionData *bind_data) {
-		return make_uniq<GeodesicLocalState>(state.GetContext(), true);
+		return make_uniq<GeodesicLocalState>(state.GetClientContext(), true);
 	}
 
 	static GeodesicLocalState &ResetAndGet(ExpressionState &state) {

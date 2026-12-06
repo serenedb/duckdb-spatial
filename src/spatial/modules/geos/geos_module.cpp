@@ -26,7 +26,7 @@ class LocalState final : public FunctionLocalState {
 public:
 	static unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,
 	                                           FunctionData *bind_data) {
-		return make_uniq<LocalState>(state.GetContext());
+		return make_uniq<LocalState>(state.GetClientContext());
 	}
 
 	static LocalState &ResetAndGet(ExpressionState &state) {

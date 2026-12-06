@@ -68,7 +68,7 @@ private:
 
 unique_ptr<FunctionLocalState> LocalState::Init(ExpressionState &state, const BoundFunctionExpression &expr,
                                                 FunctionData *bind_data) {
-	return make_uniq_base<FunctionLocalState, LocalState>(state.GetContext());
+	return make_uniq_base<FunctionLocalState, LocalState>(state.GetClientContext());
 }
 
 LocalState &LocalState::ResetAndGet(ExpressionState &state) {
