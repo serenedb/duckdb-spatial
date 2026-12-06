@@ -5,6 +5,7 @@
 namespace duckdb {
 
 class DuckTableEntry;
+class LogicalOperator;
 
 class PhysicalCreateRTreeIndex final : public PhysicalOperator {
 public:
