@@ -228,7 +228,7 @@ public:
 		if (op.type == LogicalOperatorType::LOGICAL_GET) {
 			// this is a LogicalGet - check if there is an ExpressionFilter
 			auto &get = op.Cast<LogicalGet>();
-			for (auto &entry : get.table_filters) {
+			for (auto &entry : get.table_filters.ColumnFilters()) {
 				auto proj_id = entry.GetIndex();
 				auto &filter = entry.Filter();
 				if (filter.filter_type != TableFilterType::EXPRESSION_FILTER) {
@@ -288,15 +288,17 @@ public:
 
 		get.projection_ids.clear();
 		get.types.clear();
+		get.table_filters.VisitFilters([&](const TableFilter &filter, array_ptr<const ProjectionIndex> columns) {
+			auto &expr_filter = ExpressionFilter::GetExpressionFilter(filter, "RewriteGetToIndexScan");
+			new_filter->expressions.push_back(expr_filter.ToExpression(get, columns));
+		});
 		vector<pair<ProjectionIndex, unique_ptr<TableFilter>>> optional_filters;
-		for (const auto &entry : get.table_filters) {
+		for (const auto &entry : get.table_filters.ColumnFilters()) {
 			auto index_ref = entry.GetIndex();
 			auto &column_id = get.GetColumnIndex(index_ref);
 			// Use the scanned type of the column, which differs from the table column type if a struct field extract
 			// has been pushed down into the scan (the filter then applies to the extracted field)
 			auto &type = get.GetColumnType(column_id);
-			auto column = make_uniq<BoundColumnRefExpression>(type, ColumnBinding(get.table_index, index_ref));
-			new_filter->expressions.push_back(entry.Filter().ToExpression(*column));
 
 			// The pulled-up filter now does the row-level filtering. Keep the filter in the scan too,
 			// but wrapped as optional: it still prunes row groups via zonemaps (which matters when a deferred scan

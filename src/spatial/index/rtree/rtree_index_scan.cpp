@@ -195,7 +195,7 @@ static unique_ptr<GlobalTableFunctionState> RTreeIndexScanInitGlobal(ClientConte
 			RTreeBounds filter_bounds;
 			bool found = false;
 			if (input.filters) {
-				for (const auto &entry : *input.filters) {
+				for (const auto &entry : input.filters->ColumnFilters()) {
 					// Only consider filters on the indexed column (the filter keys index into the scanned columns).
 					// This also handles generated columns and pushed down struct field extracts.
 					const auto proj_idx = entry.GetIndex().GetIndex();
