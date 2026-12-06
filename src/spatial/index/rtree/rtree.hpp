@@ -31,8 +31,8 @@ public:
 	RTree(BlockManager &block_manager, const RTreeConfig &config_p) : config(config_p) {
 
 		// Create the allocators
-		node_allocator = make_uniq<FixedSizeAllocator>(config.GetNodeByteSize(), block_manager);
-		leaf_allocator = make_uniq<FixedSizeAllocator>(config.GetLeafByteSize(), block_manager);
+		node_allocator = make_unsafe_uniq<FixedSizeAllocator>(config.GetNodeByteSize(), block_manager);
+		leaf_allocator = make_unsafe_uniq<FixedSizeAllocator>(config.GetLeafByteSize(), block_manager);
 	}
 
 	void Insert(const RTreeEntry &entry) {
@@ -50,6 +50,8 @@ public:
 	FixedSizeAllocator &GetLeafAllocator() {
 		return *leaf_allocator;
 	}
+
+	void Persist(PartialBlockManager &partial_block_manager);
 
 	const RTreeEntry &GetRoot() const {
 		return root;
@@ -107,8 +109,8 @@ private:
 	void ReInsertNode(RTreeEntry &root, RTreeEntry &target);
 
 private:
-	unique_ptr<FixedSizeAllocator> node_allocator;
-	unique_ptr<FixedSizeAllocator> leaf_allocator;
+	unsafe_unique_ptr<FixedSizeAllocator> node_allocator;
+	unsafe_unique_ptr<FixedSizeAllocator> leaf_allocator;
 
 	RTreeEntry root;
 

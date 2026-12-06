@@ -71,9 +71,9 @@ public:
 	ErrorData Insert(IndexLock &lock, DataChunk &data, Vector &row_ids) override;
 
 	//! Serializes RTree memory to disk and returns the index storage information.
-	IndexStorageInfo SerializeToDisk(QueryContext context, const case_insensitive_map_t<Value> &options) override;
+	IndexCheckpointResult Checkpoint(PartialBlockManager &partial_block_manager, StorageVersion) override;
 	//! Serializes RTree memory to the WAL and returns the index storage information.
-	IndexStorageInfo SerializeToWAL(const case_insensitive_map_t<Value> &options) override;
+	IndexStorageInfo SerializeToWAL(StorageVersion target_version) override;
 
 	idx_t GetInMemorySize(IndexLock &state) const override;
 

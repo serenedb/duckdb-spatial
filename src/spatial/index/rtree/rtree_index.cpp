@@ -6,6 +6,7 @@
 #include "duckdb/common/serializer/binary_deserializer.hpp"
 #include "duckdb/common/serializer/binary_serializer.hpp"
 #include "duckdb/execution/index/fixed_size_allocator.hpp"
+#include "duckdb/storage/checkpoint/table_index_writer.hpp"
 #include "duckdb/storage/table/scan_state.hpp"
 #include "duckdb/main/database.hpp"
 #include "duckdb/transaction/duck_transaction.hpp"
@@ -343,32 +344,18 @@ void RTreeIndex::Delete(IndexLock &lock, DataChunk &input, Vector &row_vec) {
 	last_commit_before_delete = DuckTransactionManager::Get(db).GetLastCommit();
 }
 
-IndexStorageInfo RTreeIndex::SerializeToDisk(QueryContext context, const case_insensitive_map_t<Value> &options) {
+IndexCheckpointResult RTreeIndex::Checkpoint(PartialBlockManager &partial_block_manager, StorageVersion) {
+	tree->Persist(partial_block_manager);
 
 	IndexStorageInfo info;
 	info.name = name;
 	info.root = tree->GetRoot().pointer.Get();
-
-	auto &leaf_allocator = tree->GetLeafAllocator();
-	auto &node_allocator = tree->GetNodeAllocator();
-
-	leaf_allocator.RemoveEmptyBuffers();
-	node_allocator.RemoveEmptyBuffers();
-
-	// Use the partial block manager to serialize allocator data.
-	auto &block_manager = table_io_manager.GetIndexBlockManager();
-	PartialBlockManager partial_block_manager(context, block_manager, PartialBlockType::FULL_CHECKPOINT);
-	leaf_allocator.SerializeBuffers(partial_block_manager);
-	node_allocator.SerializeBuffers(partial_block_manager);
-	partial_block_manager.FlushPartialBlocks();
-
-	info.allocator_infos.push_back(leaf_allocator.GetInfo());
-	info.allocator_infos.push_back(node_allocator.GetInfo());
-
-	return info;
+	info.allocator_infos.push_back(tree->GetLeafAllocator().GetInfo());
+	info.allocator_infos.push_back(tree->GetNodeAllocator().GetInfo());
+	return {make_shared_ptr<IndexStorageInfo>(std::move(info)), nullptr};
 }
 
-IndexStorageInfo RTreeIndex::SerializeToWAL(const case_insensitive_map_t<Value> &options) {
+IndexStorageInfo RTreeIndex::SerializeToWAL(StorageVersion target_version) {
 
 	IndexStorageInfo info;
 	info.name = name;

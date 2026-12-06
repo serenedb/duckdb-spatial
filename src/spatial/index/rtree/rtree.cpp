@@ -1,7 +1,15 @@
 #include "spatial/index/rtree/rtree.hpp"
 #include "duckdb/common/printer.hpp"
+#include "duckdb/storage/partial_block_manager.hpp"
 
 namespace duckdb {
+
+void RTree::Persist(PartialBlockManager &partial_block_manager) {
+	auto new_leaf_allocator = leaf_allocator->Persist(partial_block_manager);
+	auto new_node_allocator = node_allocator->Persist(partial_block_manager);
+	leaf_allocator = std::move(new_leaf_allocator);
+	node_allocator = std::move(new_node_allocator);
+}
 
 struct InsertResult {
 	// Whether or not the node was split
