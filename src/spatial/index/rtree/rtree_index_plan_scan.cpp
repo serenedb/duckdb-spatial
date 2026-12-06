@@ -71,12 +71,10 @@ public:
 			if (column_id.IsPushdownExtract() || column_id.GetPrimaryIndex() != indexed_column) {
 				continue;
 			}
-			ExpressionIterator::EnumerateExpression(index_expr, [&](Expression &expr) {
-				if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-					expr.Cast<BoundColumnRefExpression>().BindingMutable() =
-					    ColumnBinding(get.table_index, ProjectionIndex(i));
-				}
-			});
+			index_expr = ExpressionIterator::PreorderReplace<BoundColumnRefExpression>(
+			    std::move(index_expr), [&](const BoundColumnRefExpression &bound_colref) {
+				    return bound_colref.WithBinding(ColumnBinding(get.table_index, ProjectionIndex(i)));
+			    });
 			return true;
 		}
 		// The indexed column is not scanned by the get
