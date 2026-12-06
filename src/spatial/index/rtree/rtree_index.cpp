@@ -329,7 +329,12 @@ ErrorData RTreeIndex::Insert(IndexLock &lock, DataChunk &input, Vector &row_vec)
 ErrorData RTreeIndex::Append(IndexLock &lock, DataChunk &appended_data, Vector &row_identifiers) {
 	DataChunk expr_chunk;
 	expr_chunk.Initialize(Allocator::DefaultAllocator(), logical_types);
-	ExecuteExpressions(appended_data, expr_chunk);
+	try {
+		ExecuteExpressions(appended_data, expr_chunk);
+	} catch (std::exception &ex) {
+		// nothing was inserted yet: return the error instead of throwing
+		return ErrorData(ex);
+	}
 	return Insert(lock, expr_chunk, row_identifiers);
 }
 
