@@ -1,6 +1,7 @@
 #pragma once
 
 #include "spatial/geometry/vertex.hpp"
+#include "duckdb/common/helper.hpp"
 #include "duckdb/common/limits.hpp"
 
 namespace duckdb {
